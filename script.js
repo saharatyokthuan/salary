@@ -3,7 +3,6 @@ const STORAGE_KEY = 'salarySlipData_v1';
 window.slips = [];
 let rowSeq = 1;
 let editingId = null;
-let pendingDeleteId = null;
 
 function loadData() {
   try {
@@ -43,10 +42,11 @@ function sumMatchingRows(rows, keyword) {
 }
 
 // ยอดสะสมของสลิปที่บันทึกแล้ว (รวมทุกสลิปในปีเดียวกัน ที่วันที่ <= สลิปนี้)
-function getAccumulatedForSlip(slip) {
+function getAccumulatedForSlip(slip, slips) {
+  if (!slips) slips = window.slips;
   const year = getYearOf(slip.date);
   let accuIncome = 0, accuTax = 0, accuSS = 0;
-  window.slips
+  slips
     .filter(s => getYearOf(s.date) === year && (s.date < slip.date || (s.date === slip.date && s.id <= slip.id)))
     .forEach(s => {
       accuIncome += s.totalIncome;
@@ -61,23 +61,18 @@ function updateAccuPreview() {
   const date = document.getElementById('dateInput').value;
   const incomeRows = readRows('income');
   const deductionRows = readRows('deduction');
-  let accuIncome = 0, accuTax = 0, accuSS = 0;
-  if (date) {
-    const year = getYearOf(date);
-    window.slips
-      .filter(s => s.id !== editingId && getYearOf(s.date) === year && s.date <= date)
-      .forEach(s => {
-        accuIncome += s.totalIncome;
-        accuTax += sumMatchingRows(s.deductionRows, 'ภาษี');
-        accuSS += sumMatchingRows(s.deductionRows, 'ประกันสังคม');
-      });
-  }
-  accuIncome += sumRows(incomeRows);
-  accuTax += sumMatchingRows(deductionRows, 'ภาษี');
-  accuSS += sumMatchingRows(deductionRows, 'ประกันสังคม');
-  document.getElementById('accuIncomeDisplay').textContent = fmt(accuIncome);
-  document.getElementById('accuTaxDisplay').textContent = fmt(accuTax);
-  document.getElementById('accuSSDisplay').textContent = fmt(accuSS);
+  const ref = {
+    id: editingId || Date.now(),
+    date,
+    totalIncome: sumRows(incomeRows),
+    deductionRows
+  };
+  const pool = window.slips.filter(s => s.id !== editingId);
+  pool.push(ref);
+  const accu = getAccumulatedForSlip(ref, pool);
+  document.getElementById('accuIncomeDisplay').textContent = fmt(accu.accuIncome);
+  document.getElementById('accuTaxDisplay').textContent = fmt(accu.accuTax);
+  document.getElementById('accuSSDisplay').textContent = fmt(accu.accuSS);
 }
 
 function showToast(msg) {
@@ -738,7 +733,8 @@ function initApp() {
   seedDefaultCategoriesIfEmpty();
   loadData();
   updateProfileSubtitle();
-  document.getElementById('dateInput').valueAsDate = new Date();
+  const today = new Date();
+  document.getElementById('dateInput').value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   addRow('income');
   addRow('deduction');
   renderHistory();
